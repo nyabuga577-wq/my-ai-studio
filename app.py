@@ -43,15 +43,15 @@ def project_choices(data):
 def add_project(name, description, genre, data):
     name = (name or "").strip()
     if not name:
-        return data, "Please enter a project name.", dashboard(data), gr.update(choices=project_choices(data))
+        return data, "Please enter a project name.", dashboard(data)
     if any(p["name"].casefold() == name.casefold() for p in data["projects"]):
-        return data, "A project with that name already exists.", dashboard(data), gr.update(choices=project_choices(data))
+        return data, "A project with that name already exists.", dashboard(data)
     data["projects"].append({
         "name": name, "description": (description or "").strip(),
         "genre": genre, "created": datetime.now().strftime("%Y-%m-%d")
     })
     save_data(data)
-    return data, f"Project **{name}** created.", dashboard(data), gr.update(choices=project_choices(data), value=name)
+    return data, f"Project **{name}** created.", dashboard(data)
 
 
 def add_character(name, description, reference, data):
@@ -141,7 +141,7 @@ with gr.Blocks(title="MY AI STUDIO", theme=gr.themes.Soft(), css="""
             project_genre = gr.Dropdown(["Adventure", "Sci-fi", "Drama", "Action", "Documentary", "Other"], value="Adventure", label="Genre")
             create_project = gr.Button("Create project", variant="primary")
             project_status = gr.Markdown()
-            create_project.click(add_project, [project_name, project_description, project_genre, studio_data], [studio_data, project_status, overview, gr.Dropdown()])
+            create_project.click(add_project, [project_name, project_description, project_genre, studio_data], [studio_data, project_status, overview])
 
         with gr.Tab("Characters"):
             gr.Markdown("### Character library")
