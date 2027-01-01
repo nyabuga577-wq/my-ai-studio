@@ -1,14 +1,35 @@
+---
+title: MY AI STUDIO
+emoji: 🎬
+colorFrom: blue
+colorTo: purple
+sdk: gradio
+sdk_version: 5.50.0
+app_file: app.py
+pinned: false
+---
+
 # MY AI STUDIO
 
 An AI-powered creative studio for planning and organizing visual projects, characters, scenes, and production workflows.
 
-## Project direction
+## Current features
 
-- Mobile-friendly interface built with Python and Gradio.
-- Organize projects, episodes, scenes, and character references.
-- Prepare prompts and production assets for image and video workflows.
-- Keep integrations optional and clearly show which services require credentials.
+- Project creation and organization
+- Character library with appearance, clothing, personality and optional reference-image links
+- Scene planner with location, lighting, action and production notes
+- Prompt studio for preparing image and video prompts
+- JSON backup view for saved studio data
 
-## Development status
+## Run locally
 
-The repository is connected. The application is not built yet; features and external integrations will be added incrementally and tested before being described as working.
+```bash
+pip install -r requirements.txt
+python app.py
+```
+
+The app listens on port 7860 by default. Set the `PORT` environment variable if your host requires another port.
+
+## Data and limitations
+
+The first version stores data in a local `data/studio_data.json` file. On hosting platforms with ephemeral storage, data may reset when the app restarts unless persistent storage is enabled. AI image/video generation and third-party account connections are not implemented yet; this version is the project-management and prompt-building foundation.
