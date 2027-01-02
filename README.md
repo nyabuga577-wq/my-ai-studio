@@ -21,6 +21,8 @@ An AI-powered creative studio for planning and organizing visual projects, chara
 - Prompt studio for preparing image and video prompts
 - JSON backup view for saved studio data
 - Production checkpoints with pause/resume, blockers, next actions, credit notes and output links
+- Shared cloud production manifest (`production_sync.json`) used by the app and daily strategist
+- Merge-by-job-ID checkpoint sync on tracker refresh, with app-to-GitHub writes when `STUDIO_GITHUB_TOKEN` is configured
 - In-app recovery queue that refreshes every 15 minutes while the app is open
 - Scheduled GitHub Actions health checks every 30 minutes, plus checks on code changes
 
@@ -35,4 +37,4 @@ The app listens on port 7860 by default. Set the `PORT` environment variable if 
 
 ## Data and limitations
 
-The first version stores data in a local `data/studio_data.json` file. On hosting platforms with ephemeral storage, data may reset when the app restarts unless persistent storage is enabled. AI image/video generation and third-party account connections are not implemented yet. The in-app recovery queue can surface saved paused/blocked work, but it cannot read provider credit balances or restart external generations. The scheduled GitHub Actions workflow checks application code and recovery helper logic; it does not connect to the live app's private runtime data. To retain checkpoints across restarts, the host must have persistent storage enabled and `STUDIO_DATA_DIR` pointed at it.
+The app stores its full workspace locally in `data/studio_data.json` and synchronizes production checkpoints through `production_sync.json` in this repository. Set `STUDIO_GITHUB_TOKEN` as a secret on the app host with repository Contents read/write permission for two-way sync; without it, the app can read the shared manifest (if the repository is public) but cannot write app changes back to GitHub. The daily strategist should update the same manifest after each run. Configure `STUDIO_DATA_DIR` on persistent host storage to retain the rest of the workspace across restarts. AI image/video generation and third-party account connections are not implemented in this app yet; the shared tracker coordinates checkpoints but does not itself generate media or read provider credit balances.
