@@ -11,7 +11,7 @@ DATA_DIR = Path(os.getenv("STUDIO_DATA_DIR", "data"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 DATA_FILE = DATA_DIR / "studio_data.json"
 
-DEFAULT_DATA = {"projects": [], "characters": [], "scenes": []}
+DEFAULT_DATA = {"projects": [], "characters": [], "scenes": [], "production_jobs": []}
 
 
 def load_data():
@@ -121,6 +121,76 @@ def scene_list(data):
     return "\n\n".join(lines)
 
 
+
+PRODUCTION_STAGES = ["Research", "Creative brief", "Script", "Reference assets", "Scene planning", "Generation", "Editing", "Quality review", "Ready to publish", "Published"]
+PRODUCTION_STATUSES = ["Planned", "In progress", "Paused", "Blocked", "Completed"]
+
+
+def production_job_choices(data):
+    return [
+        (f"{job.get('title', 'Untitled')} · {job.get('status', 'Planned')} · {job.get('stage', 'Research')}", job["id"])
+        for job in data.get("production_jobs", [])
+    ]
+
+
+def production_job_list(data):
+    jobs = data.get("production_jobs", [])
+    if not jobs:
+        return "No production checkpoints saved yet. Create one below to track work across sessions."
+    lines = ["### Production checkpoints"]
+    for job in sorted(jobs, key=lambda item: item.get("updated", ""), reverse=True):
+        lines.append(
+            f"**{job.get('title', 'Untitled')}** · {job.get('status', 'Planned')}\n"
+            f"Project: {job.get('project') or 'Unassigned'} · Current stage: {job.get('stage', 'Research')}\n"
+            f"Last checkpoint: {job.get('updated', 'Unknown')}\n"
+            f"Next action: {job.get('next_action') or 'Not specified'}"
+        )
+        if job.get("blocker"):
+            lines.append(f"Blocker / waiting condition: {job['blocker']}")
+        if job.get("credits"):
+            lines.append(f"Credit note: {job['credits']}")
+        if job.get("output_url"):
+            lines.append(f"Output: {job['output_url']}")
+    return "\n\n".join(lines)
+
+
+def save_production_job(job_id, title, project, stage, status, blocker, next_action, credits, output_url, data):
+    title = (title or "").strip()
+    if not title:
+        return data, "Enter a production name before saving.", production_job_list(data), gr.update(choices=production_job_choices(data))
+    jobs = data.setdefault("production_jobs", [])
+    job = next((item for item in jobs if item.get("id") == job_id), None)
+    now = datetime.now().astimezone().isoformat(timespec="seconds")
+    if job is None:
+        job = {"id": uuid.uuid4().hex[:12], "created": now}
+        jobs.append(job)
+    job.update({
+        "title": title, "project": (project or "").strip(),
+        "stage": stage or "Research", "status": status or "Planned",
+        "blocker": (blocker or "").strip(), "next_action": (next_action or "").strip(),
+        "credits": (credits or "").strip(), "output_url": (output_url or "").strip(),
+        "updated": now
+    })
+    save_data(data)
+    return data, f"Checkpoint saved for {title}.", production_job_list(data), gr.update(choices=production_job_choices(data), value=job["id"])
+
+
+def change_job_status(job_id, new_status, data):
+    if not job_id:
+        return data, "Choose a production checkpoint first.", production_job_list(data), gr.update(choices=production_job_choices(data))
+    job = next((item for item in data.get("production_jobs", []) if item.get("id") == job_id), None)
+    if job is None:
+        return data, "That checkpoint could not be found. Refresh the tracker.", production_job_list(data), gr.update(choices=production_job_choices(data), value=None)
+    job["status"] = new_status
+    job["updated"] = datetime.now().astimezone().isoformat(timespec="seconds")
+    save_data(data)
+    verb = "resumed" if new_status == "In progress" else "paused"
+    return data, f"{job['title']} {verb}. Its current stage and next action are preserved.", production_job_list(data), gr.update(choices=production_job_choices(data), value=job_id)
+
+
+def refresh_production(data):
+    return production_job_list(data), gr.update(choices=production_job_choices(data))
+
 def build_prompt(project, scene, characters, location, lighting, camera, style, extra):
     parts = [
         f"Project: {project or 'Untitled project'}",
@@ -200,6 +270,29 @@ with gr.Blocks(title="MY AI STUDIO", theme=gr.themes.Soft(), css="""
             generate_prompt = gr.Button("Build prompt", variant="primary")
             prompt_result = gr.Textbox(label="Your prompt", lines=10)
             generate_prompt.click(build_prompt, [prompt_project, prompt_scene, prompt_characters, prompt_location, prompt_lighting, prompt_camera, prompt_style, prompt_extra], prompt_result)
+
+        with gr.Tab("Production tracker"):
+            gr.Markdown("### Save your place and recover work later")
+            gr.Markdown("Track research, scripts, assets, generation, editing and review. Each checkpoint stores the current stage, blocker, next action, credit note and output link.")
+            job_picker = gr.Dropdown(choices=production_job_choices(load_data()), label="Saved production checkpoint", interactive=True)
+            job_title = gr.Textbox(label="Production name", placeholder="e.g. Daily short video · Jan 2")
+            job_project = gr.Textbox(label="Project / channel")
+            job_stage = gr.Dropdown(PRODUCTION_STAGES, value="Research", label="Current stage")
+            job_status = gr.Dropdown(PRODUCTION_STATUSES, value="Planned", label="Status")
+            job_blocker = gr.Textbox(label="Blocker or waiting condition", placeholder="e.g. Waiting for free generation credits to renew")
+            job_next_action = gr.Textbox(label="Exact next action", placeholder="e.g. Generate scene 4 using the approved reference image")
+            job_credits = gr.Textbox(label="Credit note (record only; no purchases)", placeholder="e.g. 12 remaining, checked at 14:30")
+            job_output_url = gr.Textbox(label="Output / draft / published URL (optional)")
+            save_checkpoint = gr.Button("Save checkpoint", variant="primary")
+            resume_checkpoint = gr.Button("Resume selected job")
+            pause_checkpoint = gr.Button("Pause selected job")
+            tracker_refresh = gr.Button("Refresh saved checkpoints")
+            tracker_status = gr.Markdown()
+            tracker_output = gr.Markdown(production_job_list(load_data()))
+            save_checkpoint.click(save_production_job, [job_picker, job_title, job_project, job_stage, job_status, job_blocker, job_next_action, job_credits, job_output_url, studio_data], [studio_data, tracker_status, tracker_output, job_picker])
+            resume_checkpoint.click(lambda job_id, d: change_job_status(job_id, "In progress", d), [job_picker, studio_data], [studio_data, tracker_status, tracker_output, job_picker])
+            pause_checkpoint.click(lambda job_id, d: change_job_status(job_id, "Paused", d), [job_picker, studio_data], [studio_data, tracker_status, tracker_output, job_picker])
+            tracker_refresh.click(refresh_production, [studio_data], [tracker_output, job_picker])
 
         with gr.Tab("Backup"):
             gr.Markdown("### Your studio data")
