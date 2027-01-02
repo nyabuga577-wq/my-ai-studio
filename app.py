@@ -2,6 +2,9 @@ import json
 import os
 import shutil
 import uuid
+import base64
+import urllib.request
+import urllib.error
 from pathlib import Path
 from datetime import datetime
 
@@ -26,6 +29,84 @@ def load_data():
 
 def save_data(data):
     DATA_FILE.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+# Shared production state: the app and the scheduled strategist use this same
+# GitHub-hosted manifest. Configure STUDIO_GITHUB_TOKEN (repo contents write)
+# on the app host for two-way sync. Without it, the app remains local + remote-read.
+SHARED_REPO = os.getenv("STUDIO_GITHUB_REPO", "nyabuga577-wq/my-ai-studio")
+SHARED_PATH = os.getenv("STUDIO_SHARED_STATE_PATH", "production_sync.json")
+GITHUB_API = "https://api.github.com"
+
+
+def _github_request(url, method="GET", payload=None):
+    token = os.getenv("STUDIO_GITHUB_TOKEN") or os.getenv("GITHUB_TOKEN")
+    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "my-ai-studio"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    body = None if payload is None else json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(url, data=body, headers=headers, method=method)
+    with urllib.request.urlopen(request, timeout=12) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def _merge_jobs(local, remote):
+    merged = {item.get("id"): item for item in local if item.get("id")}
+    for item in remote:
+        key = item.get("id")
+        if not key:
+            continue
+        current = merged.get(key)
+        if current is None or str(item.get("updated", "")) >= str(current.get("updated", "")):
+            merged[key] = item
+    return sorted(merged.values(), key=lambda item: item.get("updated", ""))
+
+
+def pull_shared_production(data):
+    url = f"{GITHUB_API}/repos/{SHARED_REPO}/contents/{SHARED_PATH}"
+    try:
+        result = _github_request(url)
+        remote = json.loads(base64.b64decode(result["content"]).decode("utf-8"))
+        data["production_jobs"] = _merge_jobs(data.get("production_jobs", []), remote.get("production_jobs", []))
+        return data, "Shared production state connected."
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return data, "Shared production manifest not created yet."
+        return data, f"Shared-state read unavailable (HTTP {exc.code}); local checkpoints retained."
+    except Exception as exc:
+        return data, f"Shared-state read unavailable ({type(exc).__name__}); local checkpoints retained."
+
+
+def push_shared_production(data):
+    token = os.getenv("STUDIO_GITHUB_TOKEN") or os.getenv("GITHUB_TOKEN")
+    if not token:
+        return False, "Set STUDIO_GITHUB_TOKEN on the app host to enable app-to-cloud writes."
+    url = f"{GITHUB_API}/repos/{SHARED_REPO}/contents/{SHARED_PATH}"
+    manifest = {"schema_version": 1, "updated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                "production_jobs": data.get("production_jobs", [])}
+    encoded = base64.b64encode((json.dumps(manifest, indent=2, ensure_ascii=False) + "\\n").encode("utf-8")).decode("ascii")
+    try:
+        try:
+            existing = _github_request(url)
+            sha = existing.get("sha")
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                raise
+            sha = None
+        payload = {"message": "Sync MY AI STUDIO production checkpoints", "content": encoded, "branch": "main"}
+        if sha:
+            payload["sha"] = sha
+        _github_request(url, "PUT", payload)
+        return True, "Shared production state synced to GitHub."
+    except Exception as exc:
+        return False, f"Cloud sync pending ({type(exc).__name__}); local checkpoint saved."
+
+
+def sync_production(data):
+    data, pull_note = pull_shared_production(data)
+    save_data(data)
+    pushed, push_note = push_shared_production(data)
+    return data, f"{pull_note} {push_note}"
 
 
 def dashboard(data):
@@ -175,7 +256,8 @@ def save_production_job(job_id, title, project, stage, status, blocker, next_act
         "updated": now
     })
     save_data(data)
-    return data, f"Checkpoint saved for {title}.", production_job_list(data), gr.update(choices=production_job_choices(data), value=job["id"])
+    _, sync_note = sync_production(data)
+    return data, f"Checkpoint saved for {title}. {sync_note}", production_job_list(data), gr.update(choices=production_job_choices(data), value=job["id"])
 
 
 def change_job_status(job_id, new_status, data):
@@ -187,12 +269,14 @@ def change_job_status(job_id, new_status, data):
     job["status"] = new_status
     job["updated"] = datetime.now().astimezone().isoformat(timespec="seconds")
     save_data(data)
+    _, sync_note = sync_production(data)
     verb = "resumed" if new_status == "In progress" else "paused"
-    return data, f"{job['title']} {verb}. Its current stage and next action are preserved.", production_job_list(data), gr.update(choices=production_job_choices(data), value=job_id)
+    return data, f"{job['title']} {verb}. Its current stage and next action are preserved. {sync_note}", production_job_list(data), gr.update(choices=production_job_choices(data), value=job_id)
 
 
 def refresh_production(data):
-    return production_job_list(data), gr.update(choices=production_job_choices(data))
+    data, sync_note = sync_production(data)
+    return data, f"{sync_note}", production_job_list(data), gr.update(choices=production_job_choices(data))
 
 def build_prompt(project, scene, characters, location, lighting, camera, style, extra):
     parts = [
@@ -276,7 +360,7 @@ with gr.Blocks(title="MY AI STUDIO", theme=gr.themes.Soft(), css="""
 
         with gr.Tab("Production tracker"):
             gr.Markdown("### Save your place and recover work later")
-            gr.Markdown("Track research, scripts, assets, generation, editing and review. Each checkpoint stores the current stage, blocker, next action, credit note and output link.")
+            gr.Markdown("Track research, scripts, assets, generation, editing and review. Checkpoints sync through a shared GitHub manifest so the app and scheduled strategist can resume from the same state. Two-way app sync requires STUDIO_GITHUB_TOKEN on the app host.")
             job_picker = gr.Dropdown(choices=production_job_choices(load_data()), label="Saved production checkpoint", interactive=True)
             job_title = gr.Textbox(label="Production name", placeholder="e.g. Daily short video · Jan 2")
             job_project = gr.Textbox(label="Project / channel")
@@ -296,8 +380,8 @@ with gr.Blocks(title="MY AI STUDIO", theme=gr.themes.Soft(), css="""
             save_checkpoint.click(save_production_job, [job_picker, job_title, job_project, job_stage, job_status, job_blocker, job_next_action, job_credits, job_output_url, studio_data], [studio_data, tracker_status, tracker_output, job_picker])
             resume_checkpoint.click(lambda job_id, d: change_job_status(job_id, "In progress", d), [job_picker, studio_data], [studio_data, tracker_status, tracker_output, job_picker])
             pause_checkpoint.click(lambda job_id, d: change_job_status(job_id, "Paused", d), [job_picker, studio_data], [studio_data, tracker_status, tracker_output, job_picker])
-            tracker_refresh.click(refresh_production, [studio_data], [tracker_output, job_picker])
-            recovery_timer.tick(refresh_production, [studio_data], [tracker_output, job_picker])
+            tracker_refresh.click(refresh_production, [studio_data], [studio_data, tracker_status, tracker_output, job_picker])
+            recovery_timer.tick(refresh_production, [studio_data], [studio_data, tracker_status, tracker_output, job_picker])
 
         with gr.Tab("Backup"):
             gr.Markdown("### Your studio data")
