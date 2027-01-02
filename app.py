@@ -84,7 +84,7 @@ def push_shared_production(data):
     url = f"{GITHUB_API}/repos/{SHARED_REPO}/contents/{SHARED_PATH}"
     manifest = {"schema_version": 1, "updated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
                 "production_jobs": data.get("production_jobs", [])}
-    encoded = base64.b64encode((json.dumps(manifest, indent=2, ensure_ascii=False) + "\\n").encode("utf-8")).decode("ascii")
+    encoded = base64.b64encode((json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")).decode("ascii")
     try:
         try:
             existing = _github_request(url)
