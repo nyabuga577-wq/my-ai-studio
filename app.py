@@ -1,5 +1,7 @@
 import json
 import os
+import shutil
+import uuid
 from pathlib import Path
 from datetime import datetime
 
@@ -54,15 +56,32 @@ def add_project(name, description, genre, data):
     return data, f"Project **{name}** created.", dashboard(data), gr.update(choices=project_choices(data), value=name)
 
 
-def add_character(name, description, reference, data):
+def add_character(name, description, reference, reference_image, data):
     name = (name or "").strip()
     if not name:
         return data, "Please enter a character name.", character_list(data)
     if any(c["name"].casefold() == name.casefold() for c in data["characters"]):
         return data, "That character already exists.", character_list(data)
-    data["characters"].append({"name": name, "description": (description or "").strip(), "reference": (reference or "").strip()})
+
+    image_path = ""
+    if reference_image:
+        source = Path(str(reference_image))
+        allowed = {".png", ".jpg", ".jpeg", ".webp"}
+        if source.suffix.lower() not in allowed:
+            return data, "Use a PNG, JPG, JPEG or WEBP reference image.", character_list(data)
+        reference_dir = DATA_DIR / "references"
+        reference_dir.mkdir(parents=True, exist_ok=True)
+        safe_name = "".join(ch.lower() if ch.isalnum() else "-" for ch in name).strip("-") or "character"
+        destination = reference_dir / f"{safe_name}-{uuid.uuid4().hex[:8]}{source.suffix.lower()}"
+        try:
+            shutil.copy2(source, destination)
+            image_path = str(destination.relative_to(DATA_DIR))
+        except OSError as exc:
+            return data, f"Could not store the image: {exc}", character_list(data)
+
+    data["characters"].append({"name": name, "description": (description or "").strip(), "reference": (reference or "").strip(), "reference_image": image_path})
     save_data(data)
-    return data, f"Character **{name}** saved.", character_list(data)
+    return data, f"Character **{name}** saved with its reference details.", character_list(data)
 
 
 def character_list(data):
@@ -71,8 +90,10 @@ def character_list(data):
     lines = ["### Character library"]
     for c in data["characters"]:
         lines.append(f"**{c['name']}**  \n{c['description'] or 'No description added.'}")
-        if c["reference"]:
-            lines.append(f"Reference: {c['reference']}")
+        if c.get("reference"):
+            lines.append(f"Reference URL: {c['reference']}")
+        if c.get("reference_image"):
+            lines.append(f"Uploaded reference image: `{c['reference_image']}`")
     return "\n\n".join(lines)
 
 
@@ -147,10 +168,11 @@ with gr.Blocks(title="MY AI STUDIO", theme=gr.themes.Soft(), css="""
             character_name = gr.Textbox(label="Character name")
             character_description = gr.Textbox(label="Appearance, clothing and personality", lines=4)
             character_reference = gr.Textbox(label="Reference image URL (optional)")
+            character_reference_upload = gr.File(label="Upload reference image (PNG, JPG or WEBP)", file_types=[".png", ".jpg", ".jpeg", ".webp"], type="filepath")
             save_character = gr.Button("Save character", variant="primary")
             character_status = gr.Markdown()
             character_output = gr.Markdown(character_list(load_data()))
-            save_character.click(add_character, [character_name, character_description, character_reference, studio_data], [studio_data, character_status, character_output])
+            save_character.click(add_character, [character_name, character_description, character_reference, character_reference_upload, studio_data], [studio_data, character_status, character_output])
 
         with gr.Tab("Scene planner"):
             gr.Markdown("### Add a scene")
