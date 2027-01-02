@@ -38,5 +38,15 @@ jobs:
           assert "READY TO RESUME" in rendered
           assert "WAITING ON BLOCKER" in rendered
           assert "Retry generation" in rendered
-          print("Recovery queue checks passed")
+          merged = app._merge_jobs(
+              [{"id": "same", "title": "Old", "updated": "2027-01-01T08:00:00+03:00"}],
+              [
+                  {"id": "same", "title": "New", "updated": "2027-01-02T08:00:00+03:00"},
+                  {"id": "remote", "title": "Remote job", "updated": "2027-01-02T09:00:00+03:00"}
+              ]
+          )
+          assert len(merged) == 2
+          assert next(job for job in merged if job["id"] == "same")["title"] == "New"
+          assert any(job["id"] == "remote" for job in merged)
+          print("Recovery queue and shared-checkpoint merge checks passed")
           PY
