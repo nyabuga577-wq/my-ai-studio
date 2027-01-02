@@ -1,10 +1,13 @@
-name: Python checks
+name: Studio checks and scheduled recovery health check
 
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
 
 jobs:
   startup:
@@ -20,3 +23,20 @@ jobs:
         run: python -m compileall -q app.py
       - name: Verify app imports and builds
         run: python -c "import app; assert app.demo is not None; print('MY AI STUDIO imported and Gradio interface built successfully')"
+
+      - name: Check production recovery helpers
+        run: |
+          python - <<'PY'
+          import app
+          sample = {
+              "production_jobs": [
+                  {"id": "ready", "title": "Ready job", "status": "Paused", "blocker": "", "stage": "Generation", "next_action": "Retry generation"},
+                  {"id": "blocked", "title": "Blocked job", "status": "Blocked", "blocker": "Waiting for credits", "stage": "Generation", "next_action": "Check credits"}
+              ]
+          }
+          rendered = app.production_job_list(sample)
+          assert "READY TO RESUME" in rendered
+          assert "WAITING ON BLOCKER" in rendered
+          assert "Retry generation" in rendered
+          print("Recovery queue checks passed")
+          PY
