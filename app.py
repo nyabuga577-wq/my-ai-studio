@@ -137,10 +137,13 @@ def production_job_list(data):
     jobs = data.get("production_jobs", [])
     if not jobs:
         return "No production checkpoints saved yet. Create one below to track work across sessions."
-    lines = ["### Production checkpoints"]
+    lines = ["### Production checkpoints", "The tracker checks this list whenever the app opens and refreshes it every 15 minutes while the app is open."]
     for job in sorted(jobs, key=lambda item: item.get("updated", ""), reverse=True):
+        status = job.get("status", "Planned")
+        blocker = (job.get("blocker") or "").strip()
+        recovery = "READY TO RESUME" if status == "Paused" and not blocker else ("WAITING ON BLOCKER" if status in ("Paused", "Blocked") else "")
         lines.append(
-            f"**{job.get('title', 'Untitled')}** · {job.get('status', 'Planned')}\n"
+            f"**{job.get('title', 'Untitled')}** · {status}" + (f" · **{recovery}**" if recovery else "") + "\n"
             f"Project: {job.get('project') or 'Unassigned'} · Current stage: {job.get('stage', 'Research')}\n"
             f"Last checkpoint: {job.get('updated', 'Unknown')}\n"
             f"Next action: {job.get('next_action') or 'Not specified'}"
@@ -287,12 +290,14 @@ with gr.Blocks(title="MY AI STUDIO", theme=gr.themes.Soft(), css="""
             resume_checkpoint = gr.Button("Resume selected job")
             pause_checkpoint = gr.Button("Pause selected job")
             tracker_refresh = gr.Button("Refresh saved checkpoints")
+            recovery_timer = gr.Timer(value=900, active=True)
             tracker_status = gr.Markdown()
             tracker_output = gr.Markdown(production_job_list(load_data()))
             save_checkpoint.click(save_production_job, [job_picker, job_title, job_project, job_stage, job_status, job_blocker, job_next_action, job_credits, job_output_url, studio_data], [studio_data, tracker_status, tracker_output, job_picker])
             resume_checkpoint.click(lambda job_id, d: change_job_status(job_id, "In progress", d), [job_picker, studio_data], [studio_data, tracker_status, tracker_output, job_picker])
             pause_checkpoint.click(lambda job_id, d: change_job_status(job_id, "Paused", d), [job_picker, studio_data], [studio_data, tracker_status, tracker_output, job_picker])
             tracker_refresh.click(refresh_production, [studio_data], [tracker_output, job_picker])
+            recovery_timer.tick(refresh_production, [studio_data], [tracker_output, job_picker])
 
         with gr.Tab("Backup"):
             gr.Markdown("### Your studio data")
