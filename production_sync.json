@@ -1,5 +1,19 @@
 {
   "schema_version": 1,
-  "updated_at": "2027-01-02T09:07:05.927Z",
-  "production_jobs": []
+  "updated_at": "2027-01-02T09:07:32.850Z",
+  "production_jobs": [
+    {
+      "id": "daily-social-2027-01-02",
+      "title": "Daily social video production",
+      "project": "Dar Czar TikTok + Eugine YouTube",
+      "stage": "Generation",
+      "status": "Blocked",
+      "blocker": "The 2 January run completed research and a creative brief but did not generate a video: the attempted vidIQ route required more credits than were then available. Recheck live balances and all connected no-cost routes before deciding whether this remains blocked.",
+      "next_action": "At the next run, recheck live vidIQ credits and connected generation routes; resume from the saved golden-symbol story brief, then inspect the finished video before scheduling or publishing.",
+      "credits": "Last recorded by the 2 January 2027 run: 76 vidIQ credits remained; treat this as historical only and recheck before use.",
+      "output_url": "",
+      "created": "2027-01-02T08:07:00+03:00",
+      "updated": "2027-01-02T08:07:00+03:00"
+    }
+  ]
 }
