@@ -141,7 +141,6 @@ with gr.Blocks(title="MY AI STUDIO", theme=gr.themes.Soft(), css="""
             project_genre = gr.Dropdown(["Adventure", "Sci-fi", "Drama", "Action", "Documentary", "Other"], value="Adventure", label="Genre")
             create_project = gr.Button("Create project", variant="primary")
             project_status = gr.Markdown()
-            create_project.click(add_project, [project_name, project_description, project_genre, studio_data], [studio_data, project_status, overview, scene_project])
 
         with gr.Tab("Characters"):
             gr.Markdown("### Character library")
@@ -186,6 +185,8 @@ with gr.Blocks(title="MY AI STUDIO", theme=gr.themes.Soft(), css="""
             backup_button = gr.Button("Prepare backup")
             backup_output = gr.Code(label="Backup JSON", language="json")
             backup_button.click(export_data, studio_data, backup_output)
+
+    create_project.click(add_project, [project_name, project_description, project_genre, studio_data], [studio_data, project_status, overview, scene_project])
 
     gr.Markdown("---\n<small>MY AI STUDIO · Version 1 foundation · Your data is stored in the app's data folder.</small>")
 
