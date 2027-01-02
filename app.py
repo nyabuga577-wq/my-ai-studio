@@ -275,7 +275,8 @@ def change_job_status(job_id, new_status, data):
 
 
 def refresh_production(data):
-    data, sync_note = sync_production(data)
+    data, sync_note = pull_shared_production(data)
+    save_data(data)
     return data, f"{sync_note}", production_job_list(data), gr.update(choices=production_job_choices(data))
 
 def build_prompt(project, scene, characters, location, lighting, camera, style, extra):
@@ -300,7 +301,9 @@ with gr.Blocks(title="MY AI STUDIO", theme=gr.themes.Soft(), css="""
     .studio-title {text-align:center}
     .muted {opacity:.75}
 """) as demo:
-    studio_data = gr.State(load_data())
+    initial_data, initial_sync_note = pull_shared_production(load_data())
+    save_data(initial_data)
+    studio_data = gr.State(initial_data)
 
     gr.Markdown("# 🎬 MY AI STUDIO\nYour creative command centre for stories, characters and scenes.", elem_classes=["studio-title"])
     overview = gr.Markdown(dashboard(load_data()))
@@ -375,7 +378,7 @@ with gr.Blocks(title="MY AI STUDIO", theme=gr.themes.Soft(), css="""
             pause_checkpoint = gr.Button("Pause selected job")
             tracker_refresh = gr.Button("Refresh saved checkpoints")
             recovery_timer = gr.Timer(value=900, active=True)
-            tracker_status = gr.Markdown()
+            tracker_status = gr.Markdown(initial_sync_note)
             tracker_output = gr.Markdown(production_job_list(load_data()))
             save_checkpoint.click(save_production_job, [job_picker, job_title, job_project, job_stage, job_status, job_blocker, job_next_action, job_credits, job_output_url, studio_data], [studio_data, tracker_status, tracker_output, job_picker])
             resume_checkpoint.click(lambda job_id, d: change_job_status(job_id, "In progress", d), [job_picker, studio_data], [studio_data, tracker_status, tracker_output, job_picker])
